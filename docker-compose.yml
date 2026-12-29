@@ -1,0 +1,12 @@
+services:
+  showroom-rokugakun:
+    build: .
+    container_name: showroom-rokugakun
+    restart: unless-stopped
+    ports:
+      - "3200:3200"
+    volumes:
+      - ./data:/data
+      - ${RECORDINGS_PATH:-./recordings}:/recordings
+    environment:
+      - TZ=Asia/Tokyo
