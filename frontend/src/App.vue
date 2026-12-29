@@ -58,6 +58,29 @@ function fmtBytes(b) {
   if (b >= 1024 ** 3) return (b / 1024 ** 3).toFixed(1) + ' GB'
   return Math.round(b / 1024 ** 2) + ' MB'
 }
+function fmtDateFull(s) {
+  if (!s) return '-'
+  const d = new Date(s)
+  const w = ['日','月','火','水','木','金','土'][d.getDay()]
+  return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}(${w}) ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+function fmtTime(s) {
+  if (!s) return '-'
+  const d = new Date(s)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+function untilText(s) {
+  if (!s) return ''
+  const diff = new Date(s) - Date.now()
+  if (diff <= 0) return 'まもなく'
+  const h = Math.floor(diff / 3600000), m = Math.floor(diff % 3600000 / 60000)
+  return h > 0 ? `あと約${h}時間${m}分` : `あと約${m}分`
+}
+function ytTitle(rec) {
+  const d = new Date(rec.started_at)
+  const date = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`
+  return `${date} ${rec.display_name} ${rec.title || '配信'} ${fmtTime(rec.started_at)}`
+}
 function fmtDate(s) {
   if (!s) return '-'
   const d = new Date(s)
@@ -346,11 +369,19 @@ async function disconnectYt() {
           </p>
           <div v-if="!uploadWaiting.length" class="empty">アップロード待ちはありません。</div>
           <div v-for="rec in uploadWaiting" :key="rec.id" class="card">
+            <img class="thumb" :src="`/api/recordings/${rec.id}/thumb`" alt="" @error="$event.target.style.visibility='hidden'">
             <div class="grow">
               <div class="name">{{ rec.display_name }} <span class="pill" :class="uploadPill(rec)[0]">{{ uploadPill(rec)[1] }}</span></div>
-              <div class="meta">{{ rec.title }} ・ {{ fmtBytes(rec.file_size) }} ・ 予定 {{ fmtDate(rec.upload_at) }}</div>
+              <div class="meta">{{ rec.title }}</div>
+              <div class="meta">配信 {{ fmtDateFull(rec.started_at) }}〜{{ fmtTime(rec.ended_at) }}
+                <template v-if="rec.duration_sec"> ・ {{ Math.round(rec.duration_sec / 60) }}分</template>
+                ・ {{ fmtBytes(rec.file_size) }}
+              </div>
+              <div class="meta">アップロード予定 {{ fmtDateFull(rec.upload_at) }}（{{ untilText(rec.upload_at) }}）</div>
+              <div class="meta" style="opacity:.75">YouTubeタイトル：{{ ytTitle(rec) }}</div>
               <div v-if="rec.upload_error" class="meta" style="color:#fbbf24">{{ rec.upload_error }}</div>
             </div>
+            <button v-if="rec.status === 'completed'" class="btn" @click="play(rec)">▶ 再生</button>
             <button class="btn" @click="uploadNow(rec)">今すぐ</button>
             <button class="btn danger" @click="uploadCancel(rec)">キャンセル</button>
           </div>
