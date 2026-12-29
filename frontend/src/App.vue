@@ -79,7 +79,10 @@ function untilText(s) {
 function ytTitle(rec) {
   const d = new Date(rec.started_at)
   const date = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`
-  return `${date} ${rec.display_name} ${rec.title || '配信'} ${fmtTime(rec.started_at)}`
+  const core = rec.display_name.replace(/[（(].*?[）)]/g, '').trim()
+  const t = (rec.title || '').trim()
+  if (!t || (core && t.includes(core))) return `${date} ${rec.display_name} ${fmtTime(rec.started_at)}`
+  return `${date} ${rec.display_name} ${t} ${fmtTime(rec.started_at)}`
 }
 function fmtDate(s) {
   if (!s) return '-'
