@@ -1,7 +1,13 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 
-const view = ref('dashboard')
+const VIEWS = ['dashboard', 'users', 'recordings', 'uploads', 'stats', 'logs', 'settings']
+const view = ref(VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'dashboard')
+watch(view, v => { if (location.hash.slice(1) !== v) history.replaceState(null, '', '#' + v) })
+window.addEventListener('hashchange', () => {
+  const v = location.hash.slice(1)
+  if (VIEWS.includes(v) && v !== view.value) openView(v)
+})
 const sidebarOpen = ref(false)
 const rooms = ref([])
 const recordings = ref([])
@@ -44,7 +50,7 @@ async function load() {
     ytChannel.value = d.youtube_channel
   } catch (e) { /* keep last state */ }
 }
-onMounted(() => { load(); pollTimer = setInterval(load, 5000) })
+onMounted(() => { load(); openView(view.value); pollTimer = setInterval(load, 5000) })
 onUnmounted(() => clearInterval(pollTimer))
 
 function fmtBytes(b) {
@@ -148,6 +154,7 @@ function openView(key) {
   view.value = key; sidebarOpen.value = false
   if (key === 'logs') { loadLogs(); loadTechLogs() }
   if (key === 'stats') loadStats()
+  if (key === 'settings') loadYtCreds()
 }
 async function toggleNotify(room, col) {
   await api(`/api/rooms/${room.id}`, { method: 'PATCH', body: JSON.stringify({ [col]: !room[col] }) })
@@ -219,7 +226,7 @@ async function disconnectYt() {
       </nav>
       <div class="side-foot">
         <nav class="nav" style="padding:0">
-          <button :class="{ active: view === 'settings' }" @click="view = 'settings'; sidebarOpen = false; loadYtCreds()">
+          <button :class="{ active: view === 'settings' }" @click="openView('settings')">
             <span>⚙</span>設定
           </button>
         </nav>
@@ -240,7 +247,7 @@ async function disconnectYt() {
               <h2>ダッシュボード</h2>
               <p class="sub">登録ユーザーを30秒ごとにチェック中</p>
             </div>
-            <button class="btn primary" @click="view = 'users'">＋ ユーザー登録</button>
+            <button class="btn primary" @click="openView('users')">＋ ユーザー登録</button>
           </div>
           <div class="stats">
             <div class="stat"><div class="label">録画中</div><div class="value red">● {{ recordingNow.length }}</div></div>
