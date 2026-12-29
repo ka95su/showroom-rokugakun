@@ -12,7 +12,7 @@ JST = timezone(timedelta(hours=9))
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 SAVE_DIR = Path(os.environ.get("SAVE_DIR", "/recordings"))
 DB_PATH = DATA_DIR / "app.db"
-CHECK_INTERVAL = 30
+CHECK_INTERVAL = 2  # seconds; detect live start within ~0-5s
 GRACE_SECONDS = 300
 UPLOAD_DELAY_HOURS = 24
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
@@ -365,38 +365,46 @@ def record_session(room_pk, room_id, live_id, title):
             active.pop(room_id, None)
     finalize_recording(recording_id)
 
+def _check_room(room):
+    try:
+        prof = sr_profile(room["room_id"])
+    except Exception as e:
+        tech.warning("[watcher] profile failed room_id=%s: %s", room["room_id"], e)
+        return
+    is_onlive = 1 if prof.get("is_onlive") else 0
+    live_id = prof.get("live_id")
+    if True:
+        with db_lock, db() as c:
+            c.execute("""UPDATE rooms SET is_onlive=?, live_id=?, last_checked_at=?,
+                         avatar_url=COALESCE(?,avatar_url),
+                         last_live_at=CASE WHEN ? THEN ? ELSE last_live_at END WHERE id=?""",
+                      (is_onlive, live_id, now_iso(), prof.get("image") or prof.get("avatar_url"),
+                       is_onlive, now_iso(), room["id"]))
+    with active_lock:
+        already = room["room_id"] in active
+    if is_onlive != room["is_onlive"]:
+        tech.info("[watcher] %s room_id=%s live_id=%s",
+                  "ONLIVE" if is_onlive else "OFFLINE", room["room_id"], live_id)
+    if is_onlive and not already and live_id != room["suppressed_live_id"]:
+        title = prof.get("room_name") or prof.get("main_name") or ""
+        t = threading.Thread(target=record_session,
+                             args=(room["id"], room["room_id"], live_id, title), daemon=True)
+        t.start()
+
 def watcher():
+    from concurrent.futures import ThreadPoolExecutor
+    pool = ThreadPoolExecutor(max_workers=16)
     while True:
+        started = time.time()
         try:
             with db() as c:
                 rooms = c.execute("SELECT * FROM rooms WHERE enabled=1").fetchall()
-            for room in rooms:
-                try:
-                    prof = sr_profile(room["room_id"])
-                except Exception as e:
-                    tech.warning("[watcher] profile failed room_id=%s: %s", room["room_id"], e)
-                    continue
-                is_onlive = 1 if prof.get("is_onlive") else 0
-                live_id = prof.get("live_id")
-                with db_lock, db() as c:
-                    c.execute("""UPDATE rooms SET is_onlive=?, live_id=?, last_checked_at=?,
-                                 avatar_url=COALESCE(?,avatar_url),
-                                 last_live_at=CASE WHEN ? THEN ? ELSE last_live_at END WHERE id=?""",
-                              (is_onlive, live_id, now_iso(), prof.get("image") or prof.get("avatar_url"),
-                               is_onlive, now_iso(), room["id"]))
-                with active_lock:
-                    already = room["room_id"] in active
-                if is_onlive != room["is_onlive"]:
-                    tech.info("[watcher] %s room_id=%s live_id=%s",
-                              "ONLIVE" if is_onlive else "OFFLINE", room["room_id"], live_id)
-                if is_onlive and not already and live_id != room["suppressed_live_id"]:
-                    title = prof.get("room_name") or prof.get("main_name") or ""
-                    t = threading.Thread(target=record_session,
-                                         args=(room["id"], room["room_id"], live_id, title), daemon=True)
-                    t.start()
+            if rooms:
+                list(pool.map(_check_room, rooms))
         except Exception:
             tech.exception("[watcher] loop error")
-        time.sleep(CHECK_INTERVAL)
+        elapsed = time.time() - started
+        time.sleep(max(0.2, CHECK_INTERVAL - elapsed))
 
 # ---------- YouTube ----------
 YT_SCOPES = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube"
