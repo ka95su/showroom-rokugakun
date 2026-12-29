@@ -1,4 +1,5 @@
-import os, re, json, time, sqlite3, threading, subprocess, shutil, unicodedata
+import os, re, json, time, sqlite3, threading, subprocess, shutil, unicodedata, logging
+from logging.handlers import RotatingFileHandler
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import requests
@@ -19,6 +20,18 @@ UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 SAVE_DIR.mkdir(parents=True, exist_ok=True)
 (DATA_DIR / "thumbs").mkdir(exist_ok=True)
+
+# --- technical log (engineer-facing) ---
+tech = logging.getLogger("showroom")
+tech.setLevel(logging.DEBUG)
+_fmt = logging.Formatter("%(asctime)s %(levelname)s %(message)s", "%Y-%m-%d %H:%M:%S")
+_fh = RotatingFileHandler(DATA_DIR / "app.log", maxBytes=2_000_000, backupCount=3, encoding="utf-8")
+_fh.setFormatter(_fmt)
+tech.addHandler(_fh)
+_sh = logging.StreamHandler()
+_sh.setFormatter(_fmt)
+tech.addHandler(_sh)
+tech.propagate = False
 
 app = FastAPI(title="Showroom録画くん")
 db_lock = threading.Lock()
@@ -164,11 +177,28 @@ def parts_dir(recording_id):
 def run_ffmpeg_record(hls_url, out_path, room_id):
     cmd = ["ffmpeg", "-y", "-rw_timeout", "15000000", "-i", hls_url,
            "-c", "copy", "-f", "mpegts", str(out_path)]
-    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    tech.info("[ffmpeg] start room_id=%s out=%s", room_id, out_path.name)
+    started = time.time()
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     with active_lock:
         if room_id in active:
             active[room_id]["proc"] = proc
+    tail = []
+    try:
+        for line in proc.stderr:
+            line = line.rstrip()
+            if line:
+                tail.append(line)
+                tail = tail[-15:]
+    except Exception:
+        pass
     proc.wait()
+    size = out_path.stat().st_size if out_path.exists() else 0
+    tech.info("[ffmpeg] exit room_id=%s rc=%s elapsed=%.0fs size=%.1fMB",
+              room_id, proc.returncode, time.time() - started, size / 1024 / 1024)
+    if proc.returncode != 0:
+        for line in tail:
+            tech.warning("[ffmpeg] %s", line)
     return proc.returncode
 
 def probe_duration(path):
@@ -189,6 +219,7 @@ def finalize_recording(recording_id):
     parts = sorted(pdir.glob("part*.ts"))
     parts = [p for p in parts if p.stat().st_size > 10240]
     ended = now_iso()
+    tech.info("[finalize] recording_id=%s parts=%d", recording_id, len(parts))
     if not parts:
         with db_lock, db() as c:
             c.execute("UPDATE recordings SET status='failed', ended_at=?, error=? WHERE id=?",
@@ -212,6 +243,9 @@ def finalize_recording(recording_id):
                             "-movflags", "+faststart", str(tmp_out)],
                            capture_output=True, timeout=3600)
         ok = r.returncode == 0 and tmp_out.exists()
+        tech.info("[finalize] remux rc=%s ok=%s", r.returncode, ok)
+        if not ok:
+            tech.warning("[finalize] ffmpeg stderr: %s", r.stderr.decode(errors="ignore")[-500:])
     else:
         listfile = pdir / "concat.txt"
         listfile.write_text("".join(f"file '{p}'\n" for p in parts))
@@ -219,6 +253,9 @@ def finalize_recording(recording_id):
                             "-c", "copy", "-movflags", "+faststart", str(tmp_out)],
                            capture_output=True, timeout=3600)
         ok = r.returncode == 0 and tmp_out.exists()
+        tech.info("[finalize] concat-copy rc=%s ok=%s", r.returncode, ok)
+        if not ok:
+            tech.warning("[finalize] ffmpeg stderr: %s", r.stderr.decode(errors="ignore")[-500:])
         if not ok:  # fallback: re-encode concat
             inputs = []
             for p in parts:
@@ -228,12 +265,14 @@ def finalize_recording(recording_id):
                                 "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast",
                                 "-c:a", "aac", str(tmp_out)], capture_output=True, timeout=7200)
             ok = r.returncode == 0 and tmp_out.exists()
+            tech.info("[finalize] concat-reencode rc=%s ok=%s", r.returncode, ok)
     if not ok or probe_duration(tmp_out) is None:
         with db_lock, db() as c:
             c.execute("UPDATE recordings SET status='failed', ended_at=?, error=? WHERE id=?",
                       (ended, "結合・mp4化に失敗しました（細切れファイルは保持）", recording_id))
         add_event("recording_failed", f"録画の結合に失敗しました：{rec['display_name']} {rec['title'] or ''}")
         return
+    tech.info("[finalize] done recording_id=%s out=%s", recording_id, out.name)
     shutil.move(str(tmp_out), str(out))
     duration = probe_duration(out)
     # thumbnail
@@ -263,6 +302,8 @@ def record_session(room_pk, room_id, live_id, title):
         active[room_id] = {"recording_id": recording_id, "proc": None, "stop": False}
     with db() as c:
         room = c.execute("SELECT display_name FROM rooms WHERE id=?", (room_pk,)).fetchone()
+    tech.info("[record] session start recording_id=%s room_id=%s live_id=%s title=%r",
+              recording_id, room_id, live_id, title)
     add_event("recording_started", f"録画を開始しました：{room['display_name']}「{title or ''}」")
     part_no = 0
     reconnects = 0
@@ -274,13 +315,16 @@ def record_session(room_pk, room_id, live_id, title):
                 break
             try:
                 hls = sr_streaming_hls(room_id)
-            except Exception:
+            except Exception as e:
+                tech.warning("[record] streaming_url failed room_id=%s: %s", room_id, e)
                 hls = None
             if hls:
                 part_no += 1
                 out = parts_dir(recording_id) / f"part{part_no:03d}.ts"
                 run_ffmpeg_record(hls, out, room_id)
                 if out.exists() and out.stat().st_size <= 10240:
+                    tech.warning("[record] part too small, discarded: %s (%d bytes)",
+                                 out.name, out.stat().st_size)
                     out.unlink(missing_ok=True)
                     part_no -= 1
             with active_lock:
@@ -303,12 +347,17 @@ def record_session(room_pk, room_id, live_id, title):
                     break
                 time.sleep(10)
             if not resumed:
+                tech.info("[record] live ended (grace %ds expired) recording_id=%s parts=%d",
+                          GRACE_SECONDS, recording_id, part_no)
                 break
             reconnects += 1
+            tech.info("[record] resumed within grace, reconnect #%d recording_id=%s",
+                      reconnects, recording_id)
             with db_lock, db() as c:
                 c.execute("UPDATE recordings SET reconnects=? WHERE id=?", (reconnects, recording_id))
             time.sleep(3)
     except Exception as e:
+        tech.exception("[record] session error recording_id=%s", recording_id)
         with db_lock, db() as c:
             c.execute("UPDATE recordings SET error=? WHERE id=?", (str(e), recording_id))
     finally:
@@ -324,7 +373,8 @@ def watcher():
             for room in rooms:
                 try:
                     prof = sr_profile(room["room_id"])
-                except Exception:
+                except Exception as e:
+                    tech.warning("[watcher] profile failed room_id=%s: %s", room["room_id"], e)
                     continue
                 is_onlive = 1 if prof.get("is_onlive") else 0
                 live_id = prof.get("live_id")
@@ -336,13 +386,16 @@ def watcher():
                                is_onlive, now_iso(), room["id"]))
                 with active_lock:
                     already = room["room_id"] in active
+                if is_onlive != room["is_onlive"]:
+                    tech.info("[watcher] %s room_id=%s live_id=%s",
+                              "ONLIVE" if is_onlive else "OFFLINE", room["room_id"], live_id)
                 if is_onlive and not already and live_id != room["suppressed_live_id"]:
                     title = prof.get("room_name") or prof.get("main_name") or ""
                     t = threading.Thread(target=record_session,
                                          args=(room["id"], room["room_id"], live_id, title), daemon=True)
                     t.start()
         except Exception:
-            pass
+            tech.exception("[watcher] loop error")
         time.sleep(CHECK_INTERVAL)
 
 # ---------- YouTube ----------
@@ -378,6 +431,7 @@ def yt_ensure_playlist(token, room):
     return pid
 
 def yt_upload(rec, room):
+    tech.info("[upload] start recording_id=%s file=%s", rec["id"], rec["file_path"])
     token = yt_access_token()
     if not token:
         raise RuntimeError("YouTube未連携")
@@ -652,6 +706,14 @@ def logs(limit: int = 100):
             "SELECT * FROM events ORDER BY id DESC LIMIT ?", (limit,)).fetchall()]
     return {"logs": rows}
 
+@app.get("/api/techlogs")
+def techlogs(limit: int = 300):
+    path = DATA_DIR / "app.log"
+    if not path.exists():
+        return {"lines": []}
+    lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+    return {"lines": lines[-limit:]}
+
 @app.get("/api/stats")
 def stats():
     with db() as c:
@@ -732,6 +794,7 @@ def yt_disconnect():
 
 @app.on_event("startup")
 def startup():
+    tech.info("[app] startup SAVE_DIR=%s DATA_DIR=%s", SAVE_DIR, DATA_DIR)
     init_db()
     recover_orphans()
     threading.Thread(target=watcher, daemon=True).start()

@@ -138,12 +138,15 @@ function play(rec) { playing.value = rec }
 
 // --- logs & stats ---
 const logs = ref([])
+const logTab = ref('events')
+const techLines = ref([])
+async function loadTechLogs() { try { techLines.value = (await api('/api/techlogs?limit=300')).lines } catch (e) {} }
 const statsData = ref({ per_room: [], daily: [] })
 async function loadLogs() { try { logs.value = (await api('/api/logs')).logs } catch (e) {} }
 async function loadStats() { try { statsData.value = await api('/api/stats') } catch (e) {} }
 function openView(key) {
   view.value = key; sidebarOpen.value = false
-  if (key === 'logs') loadLogs()
+  if (key === 'logs') { loadLogs(); loadTechLogs() }
   if (key === 'stats') loadStats()
 }
 async function toggleNotify(room, col) {
@@ -363,7 +366,17 @@ async function disconnectYt() {
         <!-- Logs -->
         <template v-if="view === 'logs'">
           <h2>ログ</h2>
-          <p class="sub">録画・アップロードのイベント履歴</p>
+          <p class="sub">録画・アップロードのイベント履歴と技術ログ</p>
+          <div style="display:flex;gap:8px;margin-bottom:14px">
+            <button class="btn" :class="{ primary: logTab === 'events' }" @click="logTab = 'events'; loadLogs()">イベント</button>
+            <button class="btn" :class="{ primary: logTab === 'tech' }" @click="logTab = 'tech'; loadTechLogs()">技術ログ</button>
+            <button v-if="logTab === 'tech'" class="btn" @click="loadTechLogs()">再読み込み</button>
+          </div>
+          <div v-if="logTab === 'tech'" style="background:#020617;border:1px solid #1e293b;border-radius:12px;padding:14px;overflow:auto;max-height:65vh">
+            <div v-if="!techLines.length" class="note">技術ログはまだありません。</div>
+            <pre v-else style="margin:0;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;line-height:1.7;color:#cbd5e1;white-space:pre-wrap;word-break:break-all">{{ techLines.join('\n') }}</pre>
+          </div>
+          <template v-if="logTab === 'events'">
           <div v-if="!logs.length" class="empty">ログはまだありません。</div>
           <div v-for="log in logs" :key="log.id" class="card" style="padding:12px 16px">
             <div class="grow">
@@ -371,6 +384,7 @@ async function disconnectYt() {
               <div class="meta">{{ fmtDate(log.created_at) }} ・ {{ log.type }}</div>
             </div>
           </div>
+          </template>
         </template>
 
         <!-- Settings -->
