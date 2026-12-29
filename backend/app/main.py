@@ -578,6 +578,11 @@ def upload_worker():
         time.sleep(60)
 
 def recover_orphans():
+    # uploads interrupted by a restart go back to pending so the worker retries
+    with db_lock, db() as c:
+        cur = c.execute("UPDATE recordings SET upload_status='pending' WHERE upload_status='uploading'")
+        if cur.rowcount:
+            tech.warning("[upload] reset %d interrupted upload(s) to pending", cur.rowcount)
     with db() as c:
         rows = c.execute("SELECT id FROM recordings WHERE status='recording'").fetchall()
     for row in rows:
