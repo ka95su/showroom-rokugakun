@@ -230,8 +230,12 @@ def finalize_recording(recording_id):
     started = parse_iso(rec["started_at"])
     folder = SAVE_DIR / sanitize(rec["display_name"], 40)
     folder.mkdir(parents=True, exist_ok=True)
-    title = sanitize(rec["title"] or "配信", 50)
-    base = f"{started:%Y.%m.%d}_{sanitize(rec['display_name'],30)}_{title}_{started:%H%M}"
+    raw_title = (rec["title"] or "").strip()
+    core = re.sub(r'[（(].*?[）)]', '', rec['display_name']).strip()
+    if raw_title and not (core and core in raw_title):
+        base = f"{started:%Y.%m.%d}_{sanitize(rec['display_name'],30)}_{sanitize(raw_title,50)}_{started:%H%M}"
+    else:
+        base = f"{started:%Y.%m.%d}_{sanitize(rec['display_name'],30)}_{started:%H%M}"
     out = folder / f"{base}.mp4"
     n = 2
     while out.exists():
