@@ -77,6 +77,10 @@ def init_db():
         );
         CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
         """)
+        cols = {r[1] for r in c.execute("PRAGMA table_info(rooms)")}
+        for col in ("notify_start","notify_completed","notify_failed","notify_upload"):
+            if col not in cols:
+                c.execute(f"ALTER TABLE rooms ADD COLUMN {col} INTEGER NOT NULL DEFAULT 1")
 
 def now_iso():
     return datetime.now(JST).isoformat(timespec="seconds")
@@ -84,7 +88,14 @@ def now_iso():
 def parse_iso(s):
     return datetime.fromisoformat(s) if s else None
 
-def add_event(type_, message):
+NOTIFY_COL = {"recording_started":"notify_start","recording_completed":"notify_completed",
+              "recording_failed":"notify_failed","upload_completed":"notify_upload","upload_failed":"notify_upload"}
+def add_event(type_, message, room_pk=None):
+    if room_pk is not None and type_ in NOTIFY_COL:
+        with db() as c:
+            row = c.execute(f"SELECT {NOTIFY_COL[type_]} v FROM rooms WHERE id=?", (room_pk,)).fetchone()
+        if row and not row["v"]:
+            return
     with db_lock, db() as c:
         c.execute("INSERT INTO events(type,message,created_at) VALUES(?,?,?)", (type_, message, now_iso()))
 
@@ -182,7 +193,7 @@ def finalize_recording(recording_id):
         with db_lock, db() as c:
             c.execute("UPDATE recordings SET status='failed', ended_at=?, error=? WHERE id=?",
                       (ended, "録画データがありませんでした", recording_id))
-        add_event("recording_failed", f"録画に失敗しました：{rec['display_name']}（データなし）")
+        add_event("recording_failed", f"録画に失敗しました：{rec['display_name']}（データなし）", rec["room_pk"])
         shutil.rmtree(pdir, ignore_errors=True)
         return
     started = parse_iso(rec["started_at"])
@@ -240,7 +251,7 @@ def finalize_recording(recording_id):
     shutil.rmtree(pdir, ignore_errors=True)
     mins = int((duration or 0) // 60)
     add_event("recording_completed",
-              f"録画が完了しました：{rec['display_name']}「{rec['title'] or ''}」約{mins}分・{out.stat().st_size/1024/1024:.0f}MB。24時間後にYouTubeへアップロードします。")
+              f"録画が完了しました：{rec['display_name']}「{rec['title'] or ''}」約{mins}分・{out.stat().st_size/1024/1024:.0f}MB。24時間後にYouTubeへアップロードします。", rec["room_pk"])
 
 def record_session(room_pk, room_id, live_id, title):
     with db_lock, db() as c:
@@ -483,14 +494,14 @@ def upload_worker():
                         except Exception:
                             pass
                         add_event("upload_completed",
-                                  f"YouTubeへアップロードしました（限定公開）：{room['display_name']}「{rec['title'] or ''}」 {url} ローカルファイルは削除しました。")
+                                  f"YouTubeへアップロードしました（限定公開）：{room['display_name']}「{rec['title'] or ''}」 {url} ローカルファイルは削除しました。", room["id"])
                     except Exception as e:
                         with db_lock, db() as c:
                             c.execute("""UPDATE recordings SET upload_status='failed', upload_error=?,
                                          upload_at=? WHERE id=?""",
                                       (str(e)[:300], (datetime.now(JST)+timedelta(hours=1)).isoformat(timespec="seconds"), rec["id"]))
                         add_event("upload_failed",
-                                  f"YouTubeアップロードに失敗しました：{room['display_name']}「{rec['title'] or ''}」 {str(e)[:150]} 1時間後に再試行します。ローカルファイルは保持しています。")
+                                  f"YouTubeアップロードに失敗しました：{room['display_name']}「{rec['title'] or ''}」 {str(e)[:150]} 1時間後に再試行します。ローカルファイルは保持しています。", room["id"])
         except Exception:
             pass
         time.sleep(60)
@@ -509,6 +520,10 @@ class RoomIn(BaseModel):
 class RoomPatch(BaseModel):
     display_name: str | None = None
     enabled: bool | None = None
+    notify_start: bool | None = None
+    notify_completed: bool | None = None
+    notify_failed: bool | None = None
+    notify_upload: bool | None = None
 
 class YtCredIn(BaseModel):
     client_id: str
@@ -559,6 +574,10 @@ def patch_room(room_pk: int, body: RoomPatch):
             c.execute("UPDATE rooms SET display_name=? WHERE id=?", (body.display_name.strip(), room_pk))
         if body.enabled is not None:
             c.execute("UPDATE rooms SET enabled=? WHERE id=?", (1 if body.enabled else 0, room_pk))
+        for col in ("notify_start","notify_completed","notify_failed","notify_upload"):
+            v = getattr(body, col)
+            if v is not None:
+                c.execute(f"UPDATE rooms SET {col}=? WHERE id=?", (1 if v else 0, room_pk))
     return {"ok": True}
 
 @app.delete("/api/rooms/{room_pk}")
@@ -616,6 +635,39 @@ def thumb(recording_id: int):
     if not p.exists():
         raise HTTPException(404, "no thumb")
     return FileResponse(p, media_type="image/jpeg")
+
+@app.get("/api/recordings/{recording_id}/media")
+def media(recording_id: int):
+    with db() as c:
+        rec = c.execute("SELECT file_path FROM recordings WHERE id=?", (recording_id,)).fetchone()
+    if not rec or not rec["file_path"] or not Path(rec["file_path"]).exists():
+        raise HTTPException(404, "ファイルが見つかりません（移動または削除されています）")
+    return FileResponse(rec["file_path"], media_type="video/mp4")
+
+@app.get("/api/logs")
+def logs(limit: int = 100):
+    with db() as c:
+        rows = [dict(r) for r in c.execute(
+            "SELECT * FROM events ORDER BY id DESC LIMIT ?", (limit,)).fetchall()]
+    return {"logs": rows}
+
+@app.get("/api/stats")
+def stats():
+    with db() as c:
+        per_room = [dict(r) for r in c.execute(
+            """SELECT rm.display_name, COUNT(r.id) AS count,
+                      COALESCE(SUM(r.duration_sec),0) AS duration_sec,
+                      COALESCE(SUM(r.file_size),0) AS file_size,
+                      SUM(CASE WHEN r.upload_status='uploaded' THEN 1 ELSE 0 END) AS uploaded
+               FROM rooms rm LEFT JOIN recordings r ON r.room_pk=rm.id AND r.status='completed'
+               GROUP BY rm.id ORDER BY count DESC""").fetchall()]
+        daily = [dict(r) for r in c.execute(
+            """SELECT substr(started_at,1,10) AS day, COUNT(*) AS count,
+                      COALESCE(SUM(duration_sec),0) AS duration_sec
+               FROM recordings WHERE status='completed'
+               AND started_at >= date('now','-29 days')
+               GROUP BY day ORDER BY day""").fetchall()]
+    return {"per_room": per_room, "daily": daily}
 
 @app.get("/api/events")
 def events(since_id: int = 0):

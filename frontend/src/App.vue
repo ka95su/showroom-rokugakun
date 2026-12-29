@@ -17,6 +17,8 @@ const nav = [
   { key: 'users', label: '登録ユーザー', icon: '☰' },
   { key: 'recordings', label: '録画一覧', icon: '▶' },
   { key: 'uploads', label: 'アップロード', icon: '⬆' },
+  { key: 'stats', label: '配信統計', icon: '▦' },
+  { key: 'logs', label: 'ログ', icon: '≡' },
 ]
 const recordingNow = computed(() => recordings.value.filter(r => r.status === 'recording'))
 const uploadWaiting = computed(() => recordings.value.filter(r => ['pending', 'failed', 'uploading'].includes(r.upload_status) && r.status === 'completed'))
@@ -130,6 +132,32 @@ function uploadPill(rec) {
   }
 }
 
+// --- player ---
+const playing = ref(null)
+function play(rec) { playing.value = rec }
+
+// --- logs & stats ---
+const logs = ref([])
+const statsData = ref({ per_room: [], daily: [] })
+async function loadLogs() { try { logs.value = (await api('/api/logs')).logs } catch (e) {} }
+async function loadStats() { try { statsData.value = await api('/api/stats') } catch (e) {} }
+function openView(key) {
+  view.value = key; sidebarOpen.value = false
+  if (key === 'logs') loadLogs()
+  if (key === 'stats') loadStats()
+}
+async function toggleNotify(room, col) {
+  await api(`/api/rooms/${room.id}`, { method: 'PATCH', body: JSON.stringify({ [col]: !room[col] }) })
+  load()
+}
+const notifyTypes = [
+  { col: 'notify_start', label: '録画開始' },
+  { col: 'notify_completed', label: '録画完了' },
+  { col: 'notify_failed', label: '失敗' },
+  { col: 'notify_upload', label: 'アップロード' },
+]
+function maxDaily() { return Math.max(1, ...statsData.value.daily.map(d => d.count)) }
+
 // --- YouTube settings ---
 const ytClientId = ref('')
 const ytClientSecret = ref('')
@@ -172,7 +200,7 @@ async function disconnectYt() {
       </div>
       <nav class="nav">
         <button v-for="item in nav" :key="item.key" :class="{ active: view === item.key }"
-                @click="view = item.key; sidebarOpen = false">
+                @click="openView(item.key)">
           <span>{{ item.icon }}</span>{{ item.label }}
           <span v-if="item.key === 'uploads' && uploadWaiting.length" class="badge">{{ uploadWaiting.length }}</span>
         </button>
@@ -253,6 +281,11 @@ async function disconnectYt() {
                 <span v-else-if="!room.enabled" class="pill off">無効</span>
               </div>
               <div class="meta">https://www.showroom-live.com/{{ room.room_url_key }} ・ 最終配信 {{ fmtDate(room.last_live_at) }}</div>
+              <div style="display:flex;gap:12px;margin-top:8px;flex-wrap:wrap">
+                <label v-for="t in notifyTypes" :key="t.col" style="font-size:12px;color:#94a3b8;display:flex;gap:5px;align-items:center;cursor:pointer">
+                  <input type="checkbox" :checked="!!room[t.col]" @change="toggleNotify(room, t.col)">通知：{{ t.label }}
+                </label>
+              </div>
             </div>
             <button class="btn" @click="renameRoom(room)">名前変更</button>
             <button class="btn" @click="toggleRoom(room)">{{ room.enabled ? '無効化' : '有効化' }}</button>
@@ -277,6 +310,7 @@ async function disconnectYt() {
               <div v-if="rec.error" class="meta" style="color:#f87171">{{ rec.error }}</div>
               <div v-if="rec.upload_error && rec.upload_status === 'failed'" class="meta" style="color:#f87171">{{ rec.upload_error }}</div>
             </div>
+            <button v-if="rec.status === 'completed' && rec.upload_status !== 'uploaded'" class="btn" @click="play(rec)">▶ 再生</button>
             <a v-if="rec.youtube_url" class="btn" :href="rec.youtube_url" target="_blank" rel="noopener" style="text-decoration:none">YouTubeで見る</a>
             <button v-if="rec.status === 'recording'" class="btn danger" @click="stopRecording(rec)">停止</button>
             <button v-if="rec.status === 'completed' && ['pending','failed','cancelled'].includes(rec.upload_status)" class="btn" @click="uploadNow(rec)">今すぐアップロード</button>
@@ -300,6 +334,42 @@ async function disconnectYt() {
             </div>
             <button class="btn" @click="uploadNow(rec)">今すぐ</button>
             <button class="btn danger" @click="uploadCancel(rec)">キャンセル</button>
+          </div>
+        </template>
+
+        <!-- Stats -->
+        <template v-if="view === 'stats'">
+          <h2>配信統計</h2>
+          <p class="sub">録画済み配信の集計</p>
+          <div class="form-card" style="max-width:none">
+            <h3>直近30日の録画数</h3>
+            <div v-if="!statsData.daily.length" class="note">まだ録画がありません。</div>
+            <div v-else style="display:flex;align-items:flex-end;gap:4px;height:110px">
+              <div v-for="d in statsData.daily" :key="d.day" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px" :title="`${d.day}: ${d.count}本`">
+                <div style="font-size:10px;color:#94a3b8">{{ d.count }}</div>
+                <div :style="{ height: Math.max(6, d.count / maxDaily() * 80) + 'px', width: '100%', maxWidth: '28px', background: '#059669', borderRadius: '4px 4px 0 0' }"></div>
+                <div style="font-size:9px;color:#64748b">{{ d.day.slice(5) }}</div>
+              </div>
+            </div>
+          </div>
+          <div v-for="r in statsData.per_room" :key="r.display_name" class="card">
+            <div class="grow">
+              <div class="name">{{ r.display_name }}</div>
+              <div class="meta">録画 {{ r.count }}本 ・ 合計 {{ Math.round(r.duration_sec / 60) }}分 ・ {{ fmtBytes(r.file_size) }} ・ YouTube保存済み {{ r.uploaded || 0 }}本</div>
+            </div>
+          </div>
+        </template>
+
+        <!-- Logs -->
+        <template v-if="view === 'logs'">
+          <h2>ログ</h2>
+          <p class="sub">録画・アップロードのイベント履歴</p>
+          <div v-if="!logs.length" class="empty">ログはまだありません。</div>
+          <div v-for="log in logs" :key="log.id" class="card" style="padding:12px 16px">
+            <div class="grow">
+              <div style="font-size:13px">{{ log.message }}</div>
+              <div class="meta">{{ fmtDate(log.created_at) }} ・ {{ log.type }}</div>
+            </div>
           </div>
         </template>
 
@@ -338,6 +408,15 @@ async function disconnectYt() {
         </template>
 
       </main>
+    </div>
+    <div v-if="playing" style="position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:120;display:flex;align-items:center;justify-content:center;padding:20px" @click.self="playing = null">
+      <div style="width:min(880px,100%)">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+          <span style="font-weight:600">{{ playing.display_name }}「{{ playing.title }}」</span>
+          <button class="btn" @click="playing = null">閉じる</button>
+        </div>
+        <video :src="`/api/recordings/${playing.id}/media`" controls autoplay style="width:100%;border-radius:12px;background:#000"></video>
+      </div>
     </div>
     <div v-if="toast" class="toast">{{ toast }}</div>
   </div>
