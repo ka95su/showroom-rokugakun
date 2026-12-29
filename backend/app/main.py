@@ -537,7 +537,8 @@ def dashboard():
     with db() as c:
         rooms = [dict(r) for r in c.execute("SELECT * FROM rooms ORDER BY created_at").fetchall()]
         recs = [dict(r) for r in c.execute(
-            """SELECT r.*, rm.display_name FROM recordings r JOIN rooms rm ON rm.id=r.room_pk
+            """SELECT r.*, COALESCE(rm.display_name, '(削除済みユーザー)') AS display_name
+               FROM recordings r LEFT JOIN rooms rm ON rm.id=r.room_pk
                ORDER BY r.id DESC LIMIT 50""").fetchall()]
     total_size = 0
     for p in SAVE_DIR.rglob("*.mp4"):
