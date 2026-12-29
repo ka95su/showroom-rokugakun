@@ -437,7 +437,7 @@ def yt_upload(rec, room):
         raise RuntimeError("YouTube未連携")
     path = Path(rec["file_path"])
     started, ended = parse_iso(rec["started_at"]), parse_iso(rec["ended_at"])
-    title = f"{started:%Y.%m.%d} {room['display_name']} {rec['title'] or '配信'} {started:%H%M}"[:100]
+    title = f"{started:%Y.%m.%d} {room['display_name']} {rec['title'] or '配信'} {started:%H:%M}"[:100]
     desc = (f"SHOWROOM配信の自動録画（Showroom録画くん）\n\n"
             f"配信者: {room['display_name']}\n"
             f"ルーム: https://www.showroom-live.com/{room['room_url_key']}\n"
