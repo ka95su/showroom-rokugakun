@@ -343,11 +343,16 @@ async function disconnectYt() {
           <div v-for="rec in recordings" :key="rec.id" class="card">
             <img class="thumb" :src="`/api/recordings/${rec.id}/thumb`" alt="" @error="$event.target.style.visibility='hidden'">
             <div class="grow">
-              <div class="name">{{ rec.display_name }} <span class="pill" :class="uploadPill(rec)[0]">{{ uploadPill(rec)[1] }}</span></div>
-              <div class="meta">{{ rec.title }} ・ {{ fmtDate(rec.started_at) }}開始
-                <template v-if="rec.duration_sec"> ・ {{ Math.round(rec.duration_sec / 60) }}分</template>
+              <div class="name">{{ ytTitle(rec) }}
+                <span class="pill" :class="uploadPill(rec)[0]">{{ uploadPill(rec)[1] }}</span>
+                <span v-if="rec.upload_status === 'uploaded'" class="pill wait">ローカル削除済み</span>
+                <span v-if="rec.reconnects" class="pill wait">再接続{{ rec.reconnects }}回</span>
+              </div>
+              <div class="meta">
+                <template v-if="rec.duration_sec">{{ Math.round(rec.duration_sec / 60) }}分</template>
                 <template v-if="rec.file_size && rec.upload_status !== 'uploaded'"> ・ {{ fmtBytes(rec.file_size) }}</template>
-                <template v-if="rec.reconnects"> ・ 再接続{{ rec.reconnects }}回</template>
+                <template v-if="rec.ended_at"> ・ 〜{{ fmtTime(rec.ended_at) }}終了</template>
+                <template v-if="rec.status === 'recording'"> ・ 経過{{ elapsed(rec.started_at) }}</template>
               </div>
               <div v-if="rec.error" class="meta" style="color:#f87171">{{ rec.error }}</div>
               <div v-if="rec.upload_error && rec.upload_status === 'failed'" class="meta" style="color:#f87171">{{ rec.upload_error }}</div>
@@ -371,14 +376,15 @@ async function disconnectYt() {
           <div v-for="rec in uploadWaiting" :key="rec.id" class="card">
             <img class="thumb" :src="`/api/recordings/${rec.id}/thumb`" alt="" @error="$event.target.style.visibility='hidden'">
             <div class="grow">
-              <div class="name">{{ rec.display_name }} <span class="pill" :class="uploadPill(rec)[0]">{{ uploadPill(rec)[1] }}</span></div>
-              <div class="meta">{{ rec.title }}</div>
-              <div class="meta">配信 {{ fmtDateFull(rec.started_at) }}〜{{ fmtTime(rec.ended_at) }}
-                <template v-if="rec.duration_sec"> ・ {{ Math.round(rec.duration_sec / 60) }}分</template>
-                ・ {{ fmtBytes(rec.file_size) }}
+              <div class="name">{{ ytTitle(rec) }}
+                <span class="pill" :class="uploadPill(rec)[0]">{{ uploadPill(rec)[1] }}</span>
+                <span v-if="rec.reconnects" class="pill wait">再接続{{ rec.reconnects }}回</span>
+              </div>
+              <div class="meta">
+                <template v-if="rec.duration_sec">{{ Math.round(rec.duration_sec / 60) }}分 ・ </template>{{ fmtBytes(rec.file_size) }}
+                <template v-if="rec.ended_at"> ・ 〜{{ fmtTime(rec.ended_at) }}終了</template>
               </div>
               <div class="meta">アップロード予定 {{ fmtDateFull(rec.upload_at) }}（{{ untilText(rec.upload_at) }}）</div>
-              <div class="meta" style="opacity:.75">YouTubeタイトル：{{ ytTitle(rec) }}</div>
               <div v-if="rec.upload_error" class="meta" style="color:#fbbf24">{{ rec.upload_error }}</div>
             </div>
             <button v-if="rec.status === 'completed'" class="btn" @click="play(rec)">▶ 再生</button>
