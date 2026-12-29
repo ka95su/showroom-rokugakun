@@ -411,13 +411,13 @@ async function disconnectYt() {
             <div class="field"><label>クライアントID</label>
               <div style="display:flex;gap:8px;align-items:center">
                 <input v-model="ytClientId" :type="showClientId ? 'text' : 'password'" placeholder="xxxx.apps.googleusercontent.com" style="flex:1">
-                <button class="btn" :title="showClientId ? '隠す' : '表示'" @click="showClientId = !showClientId">{{ showClientId ? '🙈' : '👁' }}</button>
+                <button class="btn" style="display:inline-flex;align-items:center;padding:8px 10px" :title="showClientId ? '隠す' : '表示'" @click="showClientId = !showClientId"><svg v-if="!showClientId" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg><svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c6.5 0 10 8 10 8a18.5 18.5 0 0 1-2.16 3.19M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 8 10 8a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/></svg></button>
               </div>
             </div>
             <div class="field"><label>クライアントシークレット</label>
               <div style="display:flex;gap:8px;align-items:center">
                 <input v-model="ytClientSecret" :type="showClientSecret ? 'text' : 'password'" style="flex:1">
-                <button class="btn" :title="showClientSecret ? '隠す' : '表示'" @click="showClientSecret = !showClientSecret">{{ showClientSecret ? '🙈' : '👁' }}</button>
+                <button class="btn" style="display:inline-flex;align-items:center;padding:8px 10px" :title="showClientSecret ? '隠す' : '表示'" @click="showClientSecret = !showClientSecret"><svg v-if="!showClientSecret" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg><svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c6.5 0 10 8 10 8a18.5 18.5 0 0 1-2.16 3.19M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 8 10 8a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/></svg></button>
               </div>
             </div>
             <button class="btn primary" @click="saveYtCreds">保存</button>
