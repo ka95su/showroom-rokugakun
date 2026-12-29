@@ -741,6 +741,11 @@ def events(since_id: int = 0):
     return {"events": rows, "max_id": max_id}
 
 # YouTube settings
+@app.get("/api/youtube/credentials")
+def yt_credentials_get():
+    return {"client_id": get_setting("yt_client_id") or "",
+            "client_secret": get_setting("yt_client_secret") or ""}
+
 @app.post("/api/youtube/credentials")
 def yt_credentials(body: YtCredIn):
     set_setting("yt_client_id", body.client_id.strip())

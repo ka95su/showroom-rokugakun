@@ -164,6 +164,15 @@ function maxDaily() { return Math.max(1, ...statsData.value.daily.map(d => d.cou
 // --- YouTube settings ---
 const ytClientId = ref('')
 const ytClientSecret = ref('')
+const showClientId = ref(false)
+const showClientSecret = ref(false)
+async function loadYtCreds() {
+  try {
+    const d = await api('/api/youtube/credentials')
+    ytClientId.value = d.client_id || ''
+    ytClientSecret.value = d.client_secret || ''
+  } catch (e) {}
+}
 const ytCode = ref('')
 async function saveYtCreds() {
   try {
@@ -210,7 +219,7 @@ async function disconnectYt() {
       </nav>
       <div class="side-foot">
         <nav class="nav" style="padding:0">
-          <button :class="{ active: view === 'settings' }" @click="view = 'settings'; sidebarOpen = false">
+          <button :class="{ active: view === 'settings' }" @click="view = 'settings'; sidebarOpen = false; loadYtCreds()">
             <span>⚙</span>設定
           </button>
         </nav>
@@ -399,8 +408,18 @@ async function disconnectYt() {
           </div>
           <div class="form-card">
             <h3>1. Google Cloudの認証情報を保存</h3>
-            <div class="field"><label>クライアントID</label><input v-model="ytClientId" placeholder="xxxx.apps.googleusercontent.com"></div>
-            <div class="field"><label>クライアントシークレット</label><input v-model="ytClientSecret" type="password"></div>
+            <div class="field"><label>クライアントID</label>
+              <div style="display:flex;gap:8px;align-items:center">
+                <input v-model="ytClientId" :type="showClientId ? 'text' : 'password'" placeholder="xxxx.apps.googleusercontent.com" style="flex:1">
+                <button class="btn" :title="showClientId ? '隠す' : '表示'" @click="showClientId = !showClientId">{{ showClientId ? '🙈' : '👁' }}</button>
+              </div>
+            </div>
+            <div class="field"><label>クライアントシークレット</label>
+              <div style="display:flex;gap:8px;align-items:center">
+                <input v-model="ytClientSecret" :type="showClientSecret ? 'text' : 'password'" style="flex:1">
+                <button class="btn" :title="showClientSecret ? '隠す' : '表示'" @click="showClientSecret = !showClientSecret">{{ showClientSecret ? '🙈' : '👁' }}</button>
+              </div>
+            </div>
             <button class="btn primary" @click="saveYtCreds">保存</button>
             <p class="note" style="margin-top:12px">
               Google Cloud Consoleでプロジェクトを作成し、YouTube Data API v3を有効化。
