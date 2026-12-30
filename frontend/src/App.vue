@@ -1,7 +1,8 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import LiveWatch from './LiveWatch.vue'
 
-const VIEWS = ['dashboard', 'users', 'recordings', 'uploads', 'stats', 'logs', 'settings']
+const VIEWS = ['dashboard', 'live', 'users', 'recordings', 'uploads', 'stats', 'logs', 'settings']
 const view = ref(VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'dashboard')
 watch(view, v => { if (location.hash.slice(1) !== v) history.replaceState(null, '', '#' + v) })
 window.addEventListener('hashchange', () => {
@@ -22,6 +23,7 @@ let pollTimer = null
 
 const nav = [
   { key: 'dashboard', label: 'ダッシュボード', icon: '⌂' },
+  { key: 'live', label: 'ライブ視聴', icon: '📺' },
   { key: 'users', label: '登録ユーザー', icon: '☰' },
   { key: 'recordings', label: '録画一覧', icon: '▶' },
   { key: 'uploads', label: 'アップロード', icon: '⬆' },
@@ -167,6 +169,15 @@ function uploadPill(rec) {
   }
 }
 
+// --- live watch ---
+const liveWatchRef = ref(null)
+const liveInitialUrl = ref('')
+function watchRoom(room) {
+  liveInitialUrl.value = 'https://www.showroom-live.com/' + room.room_url_key
+  openView('live')
+  setTimeout(() => liveWatchRef.value?.start(liveInitialUrl.value), 50)
+}
+
 // --- player ---
 const playing = ref(null)
 function play(rec) { playing.value = rec }
@@ -309,9 +320,15 @@ async function disconnectYt() {
                 <template v-else>最終配信 {{ fmtDate(room.last_live_at) }} ・ https://www.showroom-live.com/{{ room.room_url_key }}</template>
               </div>
             </div>
+            <button v-if="room.is_onlive" class="btn primary" @click="watchRoom(room)">▶ アプリで見る</button>
             <button v-if="roomRecording(room)" class="btn danger" @click="stopRecording(roomRecording(room))">停止</button>
             <button v-else class="btn" @click="toggleRoom(room)">{{ room.enabled ? '無効化' : '有効化' }}</button>
           </div>
+        </template>
+
+        <!-- Live watch -->
+        <template v-if="view === 'live'">
+          <LiveWatch ref="liveWatchRef" :initial-url="liveInitialUrl" />
         </template>
 
         <!-- Users -->

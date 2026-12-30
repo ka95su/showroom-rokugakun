@@ -785,6 +785,42 @@ def post_settings(body: SettingsIn):
     tech.info("[app] check_interval set to %ds", interval)
     return {"check_interval": interval}
 
+# Live watch (HLS + comments)
+@app.get("/api/live/info")
+def live_info(url: str = "", room_id: int = 0):
+    if room_id:
+        prof = sr_profile(room_id)
+        key = prof.get("room_url_key")
+    elif url:
+        room_id, key, prof = resolve_room(url)
+    else:
+        raise HTTPException(400, "URLまたはroom_idを指定してください")
+    streams = []
+    if prof.get("is_onlive"):
+        r = requests.get("https://www.showroom-live.com/api/live/streaming_url",
+                         params={"room_id": room_id, "_": int(time.time()*1000)}, headers=UA, timeout=15)
+        r.raise_for_status()
+        for x in r.json().get("streaming_url_list", []):
+            if x.get("type") in ("hls", "hls_all"):
+                streams.append({"label": x.get("label"), "url": x.get("url")})
+    return {"room_id": room_id, "room_url_key": key,
+            "room_name": prof.get("room_name"), "main_name": prof.get("main_name"),
+            "is_onlive": bool(prof.get("is_onlive")), "live_id": prof.get("live_id"),
+            "image_url": prof.get("image_url") or prof.get("room_image_url"),
+            "streams": streams}
+
+@app.get("/api/live/comments")
+def live_comments(room_id: int):
+    r = requests.get("https://www.showroom-live.com/api/live/comment_log",
+                     params={"room_id": room_id}, headers=UA, timeout=15)
+    r.raise_for_status()
+    out = []
+    for c in r.json().get("comment_log", []):
+        out.append({"name": c.get("name"), "comment": c.get("comment"),
+                    "created_at": c.get("created_at"), "user_id": c.get("user_id")})
+    out.sort(key=lambda x: x["created_at"] or 0)
+    return {"comments": out}
+
 # YouTube settings
 @app.get("/api/youtube/credentials")
 def yt_credentials_get():
