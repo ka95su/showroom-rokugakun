@@ -12,7 +12,7 @@ JST = timezone(timedelta(hours=9))
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 SAVE_DIR = Path(os.environ.get("SAVE_DIR", "/recordings"))
 DB_PATH = DATA_DIR / "app.db"
-CHECK_INTERVAL = 15  # seconds; relaxed after SHOWROOM returned 403 at 11 rooms / 5s
+CHECK_INTERVAL = 15  # default seconds; overridable in settings (check_interval)
 GRACE_SECONDS = 300
 UPLOAD_DELAY_HOURS = 24
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
@@ -408,7 +408,11 @@ def watcher():
         except Exception:
             tech.exception("[watcher] loop error")
         elapsed = time.time() - started
-        time.sleep(max(0.2, CHECK_INTERVAL - elapsed))
+        try:
+            interval = max(3, min(300, int(get_setting("check_interval") or CHECK_INTERVAL)))
+        except Exception:
+            interval = CHECK_INTERVAL
+        time.sleep(max(0.2, interval - elapsed))
 
 # ---------- YouTube ----------
 YT_SCOPES = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube"
@@ -627,7 +631,8 @@ def dashboard():
     return {"rooms": rooms, "recordings": recs, "nas_used_bytes": total_size,
             "active_recording_ids": list(active_ids),
             "youtube_connected": bool(get_setting("yt_refresh_token")),
-            "youtube_channel": get_setting("yt_channel_title")}
+            "youtube_channel": get_setting("yt_channel_title"),
+            "check_interval": int(get_setting("check_interval") or CHECK_INTERVAL)}
 
 @app.post("/api/rooms")
 def create_room(body: RoomIn):
@@ -761,6 +766,24 @@ def events(since_id: int = 0):
             "SELECT * FROM events WHERE id>? ORDER BY id LIMIT 50", (since_id,)).fetchall()]
         max_id = c.execute("SELECT COALESCE(MAX(id),0) m FROM events").fetchone()["m"]
     return {"events": rows, "max_id": max_id}
+
+@app.get("/api/settings")
+def get_settings():
+    try:
+        interval = int(get_setting("check_interval") or CHECK_INTERVAL)
+    except Exception:
+        interval = CHECK_INTERVAL
+    return {"check_interval": interval}
+
+class SettingsIn(BaseModel):
+    check_interval: int
+
+@app.post("/api/settings")
+def post_settings(body: SettingsIn):
+    interval = max(3, min(300, body.check_interval))
+    set_setting("check_interval", str(interval))
+    tech.info("[app] check_interval set to %ds", interval)
+    return {"check_interval": interval}
 
 # YouTube settings
 @app.get("/api/youtube/credentials")

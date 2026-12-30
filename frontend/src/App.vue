@@ -13,6 +13,8 @@ const rooms = ref([])
 const recordings = ref([])
 const nasUsed = ref(0)
 const ytConnected = ref(false)
+const checkInterval = ref(15)
+const checkIntervalInput = ref(15)
 const ytChannel = ref(null)
 const toast = ref('')
 let toastTimer = null
@@ -48,6 +50,7 @@ async function load() {
     nasUsed.value = d.nas_used_bytes
     ytConnected.value = d.youtube_connected
     ytChannel.value = d.youtube_channel
+    if (d.check_interval) checkInterval.value = d.check_interval
   } catch (e) { /* keep last state */ }
 }
 onMounted(() => { load(); openView(view.value); pollTimer = setInterval(load, 5000) })
@@ -180,7 +183,7 @@ function openView(key) {
   view.value = key; sidebarOpen.value = false
   if (key === 'logs') { loadLogs(); loadTechLogs() }
   if (key === 'stats') loadStats()
-  if (key === 'settings') loadYtCreds()
+  if (key === 'settings') { loadYtCreds(); loadSettings() }
 }
 async function toggleNotify(room, col) {
   await api(`/api/rooms/${room.id}`, { method: 'PATCH', body: JSON.stringify({ [col]: !room[col] }) })
@@ -199,6 +202,16 @@ const ytClientId = ref('')
 const ytClientSecret = ref('')
 const showClientId = ref(false)
 const showClientSecret = ref(false)
+async function loadSettings() {
+  try { const d = await api('/api/settings'); checkInterval.value = d.check_interval; checkIntervalInput.value = d.check_interval } catch (e) {}
+}
+async function saveSettings() {
+  try {
+    const d = await api('/api/settings', { method: 'POST', body: JSON.stringify({ check_interval: Number(checkIntervalInput.value) }) })
+    checkInterval.value = d.check_interval; checkIntervalInput.value = d.check_interval
+    showToast(`チェック間隔を${d.check_interval}秒にしました`)
+  } catch (e) { showToast(e.message) }
+}
 async function loadYtCreds() {
   try {
     const d = await api('/api/youtube/credentials')
@@ -271,7 +284,7 @@ async function disconnectYt() {
           <div class="head-row">
             <div>
               <h2>ダッシュボード</h2>
-              <p class="sub">登録ユーザーを30秒ごとにチェック中</p>
+              <p class="sub">登録ユーザーを{{ checkInterval }}秒ごとにチェック中</p>
             </div>
             <button class="btn primary" @click="openView('users')">＋ ユーザー登録</button>
           </div>
@@ -452,6 +465,15 @@ async function disconnectYt() {
             <p class="note" v-if="ytConnected">連携済み{{ ytChannel ? `：${ytChannel}` : '' }}</p>
             <p class="note" v-else>未連携です。下の手順で連携してください。</p>
             <button v-if="ytConnected" class="btn danger" style="margin-top:12px" @click="disconnectYt">連携を解除</button>
+          </div>
+          <div class="form-card">
+            <h3>配信チェック間隔</h3>
+            <div class="field"><label>チェック間隔（秒）</label><input v-model="checkIntervalInput" type="number" min="3" max="300" step="1"></div>
+            <button class="btn primary" @click="saveSettings">保存</button>
+            <p class="note" style="margin-top:12px">
+              登録ユーザー全員分をこの間隔で確認します。短くすると録画開始は早くなりますが、
+              SHOWROOM側へのリクエストが増えます（登録11人・5秒間隔では403が多発しました）。目安は15秒です。
+            </p>
           </div>
           <div class="form-card">
             <h3>1. Google Cloudの認証情報を保存</h3>
