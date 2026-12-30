@@ -369,12 +369,27 @@ def record_session(room_pk, room_id, live_id, title):
             active.pop(room_id, None)
     finalize_recording(recording_id)
 
+_backoff_until = [0.0]  # epoch; watcher pauses profile checks until then after 403s
+_backoff_level = [0]
+_backoff_last_raise = [0.0]
+
 def _check_room(room):
     try:
         prof = sr_profile(room["room_id"])
     except Exception as e:
-        tech.warning("[watcher] profile failed room_id=%s: %s", room["room_id"], e)
+        if "403" in str(e):
+            if time.time() - _backoff_last_raise[0] > 10:
+                _backoff_level[0] = min(_backoff_level[0] + 1, 5)
+                _backoff_last_raise[0] = time.time()
+            wait = min(30 * (2 ** (_backoff_level[0] - 1)), 480)
+            _backoff_until[0] = max(_backoff_until[0], time.time() + wait)
+            tech.warning("[watcher] 403 room_id=%s backoff level=%s wait=%ss",
+                         room["room_id"], _backoff_level[0], wait)
+        else:
+            tech.warning("[watcher] profile failed room_id=%s: %s", room["room_id"], e)
         return
+    if _backoff_level[0]:
+        _backoff_level[0] = max(0, _backoff_level[0] - 1)
     is_onlive = 1 if prof.get("is_onlive") else 0
     live_id = prof.get("live_id")
     if True:
@@ -403,8 +418,10 @@ def watcher():
         try:
             with db() as c:
                 rooms = c.execute("SELECT * FROM rooms WHERE enabled=1").fetchall()
-            if rooms:
+            if rooms and time.time() >= _backoff_until[0]:
                 list(pool.map(_check_room, rooms))
+            elif rooms:
+                tech.info("[watcher] backoff中 あと%.0f秒", _backoff_until[0] - time.time())
         except Exception:
             tech.exception("[watcher] loop error")
         elapsed = time.time() - started
