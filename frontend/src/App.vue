@@ -371,7 +371,7 @@ async function disconnectYt() {
         <!-- Recordings -->
         <template v-if="view === 'recordings'">
           <h2>録画一覧</h2>
-          <p class="sub">録画後24時間でYouTubeへ限定公開アップロードし、完了後にローカルファイルは削除されます</p>
+          <p class="sub">録画完了後、順次YouTubeへ限定公開アップロードし、完了後にローカルファイルは削除されます</p>
           <div v-if="!recordings.length" class="empty">録画はまだありません。</div>
           <div v-for="rec in recordings" :key="rec.id" class="card">
             <img class="thumb" :src="`/api/recordings/${rec.id}/thumb`" alt="" @error="$event.target.style.visibility='hidden'">
@@ -402,7 +402,7 @@ async function disconnectYt() {
         <template v-if="view === 'uploads'">
           <h2>アップロード</h2>
           <p class="sub">
-            <template v-if="ytConnected">YouTube連携済み{{ ytChannel ? `：${ytChannel}` : '' }}。録画後24時間で限定公開アップロードします。</template>
+            <template v-if="ytConnected">YouTube連携済み{{ ytChannel ? `：${ytChannel}` : '' }}。録画完了後、順次限定公開アップロードします。</template>
             <template v-else>YouTube未連携です。設定画面から連携してください。</template>
           </p>
           <div v-if="!uploadWaiting.length" class="empty">アップロード待ちはありません。</div>

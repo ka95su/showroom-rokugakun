@@ -14,7 +14,7 @@ SAVE_DIR = Path(os.environ.get("SAVE_DIR", "/recordings"))
 DB_PATH = DATA_DIR / "app.db"
 CHECK_INTERVAL = 15  # default seconds; overridable in settings (check_interval)
 GRACE_SECONDS = 300
-UPLOAD_DELAY_HOURS = 24
+UPLOAD_DELAY_HOURS = 0
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -294,7 +294,7 @@ def finalize_recording(recording_id):
     shutil.rmtree(pdir, ignore_errors=True)
     mins = int((duration or 0) // 60)
     add_event("recording_completed",
-              f"録画が完了しました：{rec['display_name']}「{rec['title'] or ''}」約{mins}分・{out.stat().st_size/1024/1024:.0f}MB。24時間後にYouTubeへアップロードします。", rec["room_pk"])
+              f"録画が完了しました：{rec['display_name']}「{rec['title'] or ''}」約{mins}分・{out.stat().st_size/1024/1024:.0f}MB。順次YouTubeへアップロードします。", rec["room_pk"])
 
 def record_session(room_pk, room_id, live_id, title):
     with db_lock, db() as c:
