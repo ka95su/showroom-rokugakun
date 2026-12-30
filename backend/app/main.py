@@ -12,7 +12,7 @@ JST = timezone(timedelta(hours=9))
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 SAVE_DIR = Path(os.environ.get("SAVE_DIR", "/recordings"))
 DB_PATH = DATA_DIR / "app.db"
-CHECK_INTERVAL = 5  # seconds; detect live start within ~0-6s
+CHECK_INTERVAL = 15  # seconds; relaxed after SHOWROOM returned 403 at 11 rooms / 5s
 GRACE_SECONDS = 300
 UPLOAD_DELAY_HOURS = 24
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
