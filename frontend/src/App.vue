@@ -390,7 +390,7 @@ async function disconnectYt() {
               <div v-if="rec.error" class="meta" style="color:#f87171">{{ rec.error }}</div>
               <div v-if="rec.upload_error && rec.upload_status === 'failed'" class="meta" style="color:#f87171">{{ rec.upload_error }}</div>
             </div>
-            <button v-if="rec.status === 'completed' && rec.upload_status !== 'uploaded'" class="btn" @click="play(rec)">▶ 再生</button>
+            <button v-if="rec.status === 'completed'" class="btn" @click="play(rec)">▶ 再生</button>
             <a v-if="rec.youtube_url" class="btn" :href="rec.youtube_url" target="_blank" rel="noopener" style="text-decoration:none">YouTubeで見る</a>
             <button v-if="rec.status === 'recording'" class="btn danger" @click="stopRecording(rec)">停止</button>
             <button v-if="rec.status === 'completed' && ['pending','failed','cancelled'].includes(rec.upload_status)" class="btn" @click="uploadNow(rec)">今すぐアップロード</button>
@@ -534,7 +534,11 @@ async function disconnectYt() {
           <span style="font-weight:600">{{ playing.display_name }}「{{ playing.title }}」</span>
           <button class="btn" @click="playing = null">閉じる</button>
         </div>
-        <video :src="`/api/recordings/${playing.id}/media`" controls autoplay style="width:100%;border-radius:12px;background:#000"></video>
+        <iframe v-if="playing.upload_status === 'uploaded' && playing.youtube_video_id"
+          :src="`https://www.youtube-nocookie.com/embed/${playing.youtube_video_id}?autoplay=1&rel=0`"
+          style="width:100%;aspect-ratio:16/9;border:0;border-radius:12px;background:#000"
+          allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+        <video v-else :src="`/api/recordings/${playing.id}/media`" controls autoplay style="width:100%;border-radius:12px;background:#000"></video>
       </div>
     </div>
     <div v-if="toast" class="toast">{{ toast }}</div>
