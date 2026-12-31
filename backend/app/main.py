@@ -274,7 +274,7 @@ def finalize_recording(recording_id):
         with db_lock, db() as c:
             c.execute("UPDATE recordings SET status='failed', ended_at=?, error=? WHERE id=?",
                       (ended, "結合・mp4化に失敗しました（細切れファイルは保持）", recording_id))
-        add_event("recording_failed", f"録画の結合に失敗しました：{rec['display_name']} {rec['title'] or ''}")
+        add_event("recording_failed", f"録画の結合に失敗しました：{rec['display_name']} {rec['title'] or ''}", rec["room_pk"])
         return
     tech.info("[finalize] done recording_id=%s out=%s", recording_id, out.name)
     shutil.move(str(tmp_out), str(out))
@@ -308,7 +308,7 @@ def record_session(room_pk, room_id, live_id, title):
         room = c.execute("SELECT display_name FROM rooms WHERE id=?", (room_pk,)).fetchone()
     tech.info("[record] session start recording_id=%s room_id=%s live_id=%s title=%r",
               recording_id, room_id, live_id, title)
-    add_event("recording_started", f"録画を開始しました：{room['display_name']}「{title or ''}」")
+    add_event("recording_started", f"録画を開始しました：{room['display_name']}「{title or ''}」", room_pk)
     part_no = 0
     reconnects = 0
     try:
