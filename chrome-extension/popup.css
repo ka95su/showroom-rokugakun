@@ -1,0 +1,54 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  width: 360px;
+  font-family: "Hiragino Kaku Gothic ProN", "Noto Sans JP", system-ui, sans-serif;
+  background: #020617;
+  color: #e2e8f0;
+  padding: 14px;
+}
+header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+header h1 { font-size: 15px; flex: 1; }
+.rec-dot {
+  width: 12px; height: 12px; border-radius: 50%;
+  background: #dc2626; box-shadow: 0 0 0 3px rgba(220, 38, 38, .25);
+  flex-shrink: 0;
+}
+.pill { font-size: 11px; border-radius: 99px; padding: 2px 9px; font-weight: 600; white-space: nowrap; }
+.pill.ok { background: rgba(16, 185, 129, .15); color: #34d399; }
+.pill.warn { background: rgba(245, 158, 11, .15); color: #fbbf24; }
+.pill.off { background: #1e293b; color: #94a3b8; }
+section { margin-bottom: 14px; }
+.row-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+h2 { font-size: 13px; color: #94a3b8; }
+h3 { font-size: 12px; color: #94a3b8; margin: 12px 0 6px; }
+#events { list-style: none; display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow: auto; }
+#events li {
+  background: #0f172a; border: 1px solid #1e293b; border-left: 3px solid #334155;
+  border-radius: 8px; padding: 8px 10px; cursor: pointer;
+}
+#events li:hover { background: #1e293b; }
+#events .msg { font-size: 13px; line-height: 1.5; word-break: break-word; }
+#events .time { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+.empty { font-size: 13px; color: #64748b; padding: 10px 0; }
+.note { font-size: 12px; color: #94a3b8; line-height: 1.7; margin-bottom: 10px; }
+.mono { font-family: ui-monospace, monospace; }
+.settings { border-top: 1px solid #1e293b; padding-top: 12px; }
+.field { display: block; margin: 8px 0; }
+.field span { display: block; font-size: 12px; color: #94a3b8; margin-bottom: 5px; }
+.field input {
+  width: 100%; background: #0f172a; border: 1px solid #334155; border-radius: 8px;
+  padding: 9px 11px; color: #e2e8f0; font-size: 13px; font-family: inherit;
+}
+.field input:focus { outline: none; border-color: #059669; }
+.btn {
+  background: transparent; border: 1px solid #334155; color: #e2e8f0;
+  border-radius: 8px; padding: 7px 13px; font-size: 13px; font-family: inherit; cursor: pointer;
+}
+.btn:hover { background: #1e293b; }
+.btn.primary { background: #059669; border-color: #059669; color: #fff; font-weight: 600; }
+.btn.primary:hover { background: #047857; }
+.btn.small { padding: 4px 10px; font-size: 12px; }
+#save-result { margin-top: 6px; min-height: 1em; }
+.check { display: flex; align-items: center; gap: 7px; font-size: 13px; padding: 4px 0; cursor: pointer; }
+.check .dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+#test { margin-top: 10px; }
